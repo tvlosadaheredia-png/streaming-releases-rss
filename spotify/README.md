@@ -4,21 +4,24 @@ RSS con todas las canciones de la playlist pública:
 
 https://open.spotify.com/playlist/233SYcdWpA23ZLpqwkq20a
 
-## Configuración inicial
+## Autorización inicial
 
-1. Crea una aplicación en https://developer.spotify.com/dashboard.
-2. Copia el **Client ID** y el **Client Secret** de la aplicación.
-3. En el repositorio, abre **Settings → Secrets and variables → Actions**.
-4. Crea estos dos secretos:
-   - `SPOTIFY_CLIENT_ID`
-   - `SPOTIFY_CLIENT_SECRET`
-5. Abre **Actions → Update Spotify playlist RSS → Run workflow** para generar el primer feed.
+1. En Spotify for Developers, registra esta Redirect URI en tu aplicación: `http://127.0.0.1:5173`
+2. Instala Python 3 y la dependencia: `pip install requests`
+3. Descarga o clona este repositorio en tu computador.
+4. Ejecuta desde la carpeta del repositorio: `python spotify/authorize.py`
+5. Introduce tu Spotify Client ID. Se abrirá Spotify en el navegador para que autorices la aplicación.
+6. Copia el refresh token que aparecerá en la terminal.
+7. En GitHub, abre **Settings → Secrets and variables → Actions** y crea:
+   - `SPOTIFY_CLIENT_ID`: el Client ID de tu aplicación.
+   - `SPOTIFY_REFRESH_TOKEN`: el refresh token generado.
+8. Ejecuta **Actions → Update Spotify playlist RSS → Run workflow**.
 
-Se utiliza el flujo OAuth **Client Credentials**, sin iniciar sesión con tu cuenta personal. La playlist debe ser pública y accesible mediante la Web API de Spotify.
+La autorización usa OAuth Authorization Code with PKCE. No requiere introducir ni guardar el Client Secret. El script se ejecuta localmente y muestra el refresh token solo en tu terminal. Trátalo como una contraseña: no lo compartas ni lo publiques.
+
+El workflow renueva automáticamente el access token cuando genera el RSS. Los refresh tokens pueden caducar o revocarse; en ese caso será necesario autorizar de nuevo.
 
 ## Feed
-
-Una vez generado, el feed estará disponible en:
 
 https://tvlosadaheredia-png.github.io/streaming-releases-rss/spotify/playlist.xml
 
