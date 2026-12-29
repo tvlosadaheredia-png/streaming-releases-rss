@@ -4,7 +4,6 @@ import logging
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
 from pathlib import Path
-from urllib.parse import urljoin
 
 import requests
 
@@ -14,6 +13,7 @@ MOTN_KEY = os.environ["MOTN_API_KEY"]
 TMDB_TOKEN = os.environ["TMDB_READ_ACCESS_TOKEN"]
 MOTN_BASE = "https://api.movieofthenight.com/v4"
 TMDB_BASE = "https://api.themoviedb.org/3"
+TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 COUNTRY = "co"
 LANGUAGE = "es"
 WINDOW_DAYS = 31
@@ -36,7 +36,7 @@ def get_json(url, *, params=None, headers=None):
     return response.json()
 
 
-def get_changes(service_id, since):
+def get_changes(service_id):
     params = {
         "country": COUNTRY,
         "catalogs": service_id,
@@ -63,6 +63,54 @@ def get_changes(service_id, since):
     return changes, shows
 
 
+def motn_horizontal_image(show):
+    image_set = show.get("imageSet") or {}
+    for image_type in ("horizontalBackdrop", "horizontalPoster"):
+        image = image_set.get(image_type) or {}
+        url = image.get("w1080") or image.get("w720") or image.get("w1440")
+        if url:
+            return url
+    return ""
+
+
+def latest_season_episode_still(tmdb_id, seasons):
+    """Return the still for episode 1 of the most recently aired season, if available."""
+    today = datetime.now(timezone.utc).date()
+    aired_seasons = []
+    for season in seasons or []:
+        season_number = season.get("season_number")
+        air_date = season.get("air_date")
+        if season_number is None or season_number <= 0 or not air_date:
+            continue
+        try:
+            season_date = datetime.strptime(air_date, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        if season_date <= today:
+            aired_seasons.append((season_date, season_number))
+
+    if not aired_seasons:
+        return ""
+
+    _, season_number = max(aired_seasons)
+    try:
+        images = get_json(
+            f"{TMDB_BASE}/tv/{tmdb_id}/season/{season_number}/episode/1/images",
+            params={"include_image_language": "en,null"},
+            headers=TMDB_HEADERS,
+        )
+    except requests.RequestException as exc:
+        logging.warning("No se pudo obtener la imagen del episodio 1 (temporada %s): %s", season_number, exc)
+        return ""
+
+    stills = images.get("stills") or images.get("backdrops") or []
+    if not stills:
+        return ""
+    stills.sort(key=lambda image: (image.get("vote_average") or 0, image.get("width") or 0), reverse=True)
+    path = stills[0].get("file_path")
+    return f"{TMDB_IMAGE_BASE}/w1280{path}" if path else ""
+
+
 def tmdb_details(show):
     tmdb_id = show.get("tmdbId")
     if not tmdb_id or "/" not in tmdb_id:
@@ -82,23 +130,36 @@ def tmdb_details(show):
         release_date = datetime.strptime(date_text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     except ValueError:
         return None
+
     title = data.get("title") or data.get("name") or show.get("title") or "Sin título"
     overview = data.get("overview") or show.get("overview") or ""
     poster_path = data.get("poster_path")
-    poster = f"https://image.tmdb.org/t/p/w500{poster_path}" if poster_path else ""
+    backdrop_path = data.get("backdrop_path")
+    poster = f"{TMDB_IMAGE_BASE}/w500{poster_path}" if poster_path else ""
+    backdrop = f"{TMDB_IMAGE_BASE}/w1280{backdrop_path}" if backdrop_path else ""
+
+    motn_image = motn_horizontal_image(show)
+    if media_type == "tv":
+        # Series: latest aired season, episode 1 still, then horizontal backdrops.
+        image = latest_season_episode_still(numeric_id, data.get("seasons"))
+        image = image or backdrop or motn_image or poster
+    else:
+        # Movies: TMDB backdrop, then Movie of the Night horizontal image, then poster.
+        image = backdrop or motn_image or poster
+
     return {
         "title": title,
         "date": release_date,
         "date_text": date_text,
         "overview": overview,
-        "poster": poster,
+        "image": image,
         "url": f"https://www.themoviedb.org/{media_type}/{numeric_id}",
         "kind": "Película" if media_type == "movie" else "Serie",
     }
 
 
 def make_rss(service_id, service_name, since, until):
-    changes, shows = get_changes(service_id, since)
+    changes, shows = get_changes(service_id)
     items, seen = [], set()
     for change in changes:
         if change.get("changeType") != "new" or change.get("itemType") != "show":
@@ -117,12 +178,29 @@ def make_rss(service_id, service_name, since, until):
             continue
         if not details or not (since.date() <= details["date"].date() <= until.date()):
             continue
+
         timestamp = change.get("timestamp")
         pub_date = datetime.fromtimestamp(timestamp, timezone.utc) if timestamp else details["date"]
         description = html.escape(details["overview"])
-        poster_html = f'<p><img src="{html.escape(details["poster"], quote=True)}" alt="{html.escape(details["title"], quote=True)}" /></p>' if details["poster"] else ""
+        image = details["image"]
+        image_html = (
+            f'<p><img src="{html.escape(image, quote=True)}" alt="{html.escape(details["title"], quote=True)}" /></p>'
+            if image else ""
+        )
         stream_url = change.get("link") or details["url"]
-        content = f'{poster_html}<p>{description}</p><p><b>{details["kind"]}</b> · Estreno original: {details["date_text"]}</p><p><a href="{html.escape(stream_url, quote=True)}">Ver en {html.escape(service_name)}</a></p>'
+        content = (
+            f'{image_html}<p>{description}</p>'
+            f'<p><b>{details["kind"]}</b> · Estreno original: {details["date_text"]}</p>'
+            f'<p><a href="{html.escape(stream_url, quote=True)}">Ver en {html.escape(service_name)}</a></p>'
+        )
+        enclosure = (
+            f'<enclosure url="{html.escape(image, quote=True)}" type="image/jpeg" />'
+            if image else ""
+        )
+        media_content = (
+            f'<media:content url="{html.escape(image, quote=True)}" medium="image" />'
+            if image else ""
+        )
         item = f"""<item>
 <title>{html.escape(details['title'])}</title>
 <link>{html.escape(stream_url)}</link>
@@ -130,10 +208,11 @@ def make_rss(service_id, service_name, since, until):
 <pubDate>{format_datetime(pub_date)}</pubDate>
 <description>{description}</description>
 <content:encoded><![CDATA[{content}]]></content:encoded>
-{f'<enclosure url="{html.escape(details["poster"], quote=True)}" type="image/jpeg" />' if details["poster"] else ""}
-<media:content url="{html.escape(details['poster'], quote=True)}" medium="image" />
+{enclosure}
+{media_content}
 </item>"""
         items.append((pub_date, item))
+
     items.sort(key=lambda entry: entry[0], reverse=True)
     OUTPUT.mkdir(exist_ok=True)
     channel_items = "\n".join(item for _, item in items)
