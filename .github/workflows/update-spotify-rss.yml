@@ -1,6 +1,10 @@
 name: Update Spotify playlist RSS
 
 on:
+  push:
+    paths:
+      - 'spotify/**'
+      - '.github/workflows/update-spotify-rss.yml'
   schedule:
     - cron: "15 11 * * *"
   workflow_dispatch:
