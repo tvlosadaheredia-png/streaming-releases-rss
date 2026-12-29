@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate an RSS 2.0 feed for a public Spotify playlist."""
+"""Generate an RSS 2.0 feed for Spotify Top 50 - Colombia."""
 import os
 import time
 import html
@@ -9,7 +9,7 @@ from email.utils import format_datetime
 from datetime import datetime, timezone
 from pathlib import Path
 
-PLAYLIST_ID = "233SYcdWpA23ZLpqwkq20a"
+PLAYLIST_ID = "37i9dQZEVXbOa2lmxNORXQ"
 PLAYLIST_URL = f"https://open.spotify.com/playlist/{PLAYLIST_ID}"
 API_BASE = "https://api.spotify.com/v1"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -18,14 +18,11 @@ HEADERS = {"User-Agent": "Spotify-Playlist-RSS/1.0"}
 
 def get_token():
     client_id = os.environ["SPOTIFY_CLIENT_ID"].strip()
-    refresh_token = os.environ["SPOTIFY_REFRESH_TOKEN"].strip()
+    client_secret = os.environ["SPOTIFY_CLIENT_SECRET"].strip()
     response = requests.post(
         TOKEN_URL,
-        data={
-            "grant_type": "refresh_token",
-            "refresh_token": refresh_token,
-            "client_id": client_id,
-        },
+        data={"grant_type": "client_credentials"},
+        auth=(client_id, client_secret),
         timeout=30,
     )
     response.raise_for_status()
@@ -79,10 +76,10 @@ def build_feed(playlist, tracks):
         "xmlns:content": "http://purl.org/rss/1.0/modules/content/",
         "xmlns:media": "http://search.yahoo.com/mrss/"})
     channel = ET.SubElement(root, "channel")
-    ET.SubElement(channel, "title").text = f"{playlist.get('name', 'Spotify playlist')} — Spotify"
+    ET.SubElement(channel, "title").text = f"{playlist.get('name', 'Top 50 - Colombia')} — Spotify"
     ET.SubElement(channel, "link").text = PLAYLIST_URL
     ET.SubElement(channel, "description").text = (
-        f"Todas las canciones de la playlist de Spotify. "
+        f"Todas las canciones del Top 50 - Colombia de Spotify. "
         f"Contenido y portadas pertenecen a sus respectivos titulares. "
         f"Escucha la playlist en Spotify: {PLAYLIST_URL}"
     )
