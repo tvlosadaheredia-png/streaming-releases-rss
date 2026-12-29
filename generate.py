@@ -42,7 +42,6 @@ def get_changes(service_id, since):
         "catalogs": service_id,
         "change_type": "new",
         "item_type": "show",
-        "from": int(since.timestamp()),
         "output_language": LANGUAGE,
         "order_direction": "desc",
     }
@@ -53,7 +52,8 @@ def get_changes(service_id, since):
         if cursor:
             page_params["cursor"] = cursor
         response = SESSION.get(f"{MOTN_BASE}/changes", params=page_params, timeout=30)
-        response.raise_for_status()
+        if not response.ok:
+            raise requests.HTTPError(f"Movie of the Night API {response.status_code}: {response.text}", response=response)
         payload = response.json()
         changes.extend(payload.get("changes", []))
         shows.update(payload.get("shows", {}))
