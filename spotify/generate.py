@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from email.utils import format_datetime
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import urljoin
 
 import requests
 
@@ -26,6 +26,7 @@ class ChartParser(HTMLParser):
         self.row = []
         self.cell_text = ""
         self.cell_links = []
+        self.current_link = None
         self.rows = []
 
     def handle_starttag(self, tag, attrs):
@@ -39,16 +40,19 @@ class ChartParser(HTMLParser):
             self.cell_text = ""
             self.cell_links = []
         elif self.in_row and self.in_cell and tag == "a":
-            self.cell_links.append({"href": attrs.get("href", ""), "text": ""})
+            self.current_link = {"href": attrs.get("href", ""), "text": ""}
+            self.cell_links.append(self.current_link)
 
     def handle_data(self, data):
         if self.in_row and self.in_cell:
             self.cell_text += data
-            if self.cell_links:
-                self.cell_links[-1]["text"] += data
+            if self.current_link is not None:
+                self.current_link["text"] += data
 
     def handle_endtag(self, tag):
-        if tag in ("td", "th") and self.in_row and self.in_cell:
+        if tag == "a":
+            self.current_link = None
+        elif tag in ("td", "th") and self.in_row and self.in_cell:
             self.row.append((self.cell_text.strip(), self.cell_links))
             self.in_cell = False
         elif tag == "tr" and self.in_row:
@@ -61,6 +65,7 @@ def fetch_chart():
     response = requests.get(CHART_URL, headers=HEADERS, timeout=45)
     response.raise_for_status()
     parser = ChartParser()
+    response.encoding = "utf-8"
     parser.feed(response.text)
 
     tracks = []
@@ -75,7 +80,7 @@ def fetch_chart():
             continue
 
         links = row[2][1]
-        artist_link = next((x for x in links if "/artist/" in x["href"]), None)
+        artist_links = [x for x in links if "/artist/" in x["href"]]
         track_link = next((x for x in links if "/track/" in x["href"]), None)
         if not track_link:
             continue
@@ -84,7 +89,7 @@ def fetch_chart():
         if not track_id_match:
             continue
         track_id = track_id_match.group(1)
-        artist = artist_link["text"].strip() if artist_link else ""
+        artist = ", ".join(x["text"].strip() for x in artist_links if x["text"].strip())
         title = track_link["text"].strip()
         if not title:
             continue
@@ -96,7 +101,7 @@ def fetch_chart():
             "title": title,
             "track_id": track_id,
             "url": f"https://open.spotify.com/track/{track_id}",
-            "chart_url": "https://kworb.net" + track_link["href"],
+            "chart_url": urljoin(CHART_URL, track_link["href"]),
             "streams": row[6][0] if len(row) > 6 else "",
         })
 
