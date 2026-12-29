@@ -5,16 +5,16 @@
 <link>https://www.themoviedb.org/</link>
 <description>Películas y series con estreno original reciente y disponibles en HBO Max Colombia.</description>
 <language>es-co</language>
-<lastBuildDate>Tue, 29 Dec 2026 19:07:08 +0000</lastBuildDate>
+<lastBuildDate>Tue, 29 Dec 2026 19:35:39 +0000</lastBuildDate>
 <item>
 <title>Harry Potter</title>
 <link>https://play.hbomax.com/show/9d3f89d6-da94-4780-88d1-d12a36887992</link>
 <guid isPermaLink="false">hbo:24974430</guid>
 <pubDate>Sat, 26 Dec 2026 09:03:53 +0000</pubDate>
 <description>Harry Potter no tiene nada de especial, o al menos eso es lo que le dice su tía Petunia. Pero cuando llega una misteriosa carta de admisión en el Colegio Hogwarts de Magia y Hechicería se abre la puerta a un mundo oculto de magia, amistad y aventura. Sin embargo, tras los muros encantados de Hogwarts se esconden oscuros secretos. Harry debe encontrar el coraje para demostrar su valía frente al mago más oscuro de todos.</description>
-<content:encoded><![CDATA[<p><img src="https://image.tmdb.org/t/p/w500/lD5kxwP2FjtHxYnEAGkVbCaUFkd.jpg" alt="Harry Potter" /></p><p>Harry Potter no tiene nada de especial, o al menos eso es lo que le dice su tía Petunia. Pero cuando llega una misteriosa carta de admisión en el Colegio Hogwarts de Magia y Hechicería se abre la puerta a un mundo oculto de magia, amistad y aventura. Sin embargo, tras los muros encantados de Hogwarts se esconden oscuros secretos. Harry debe encontrar el coraje para demostrar su valía frente al mago más oscuro de todos.</p><p><b>Serie</b> · Estreno original: 2026-12-25</p><p><a href="https://play.hbomax.com/show/9d3f89d6-da94-4780-88d1-d12a36887992">Ver en HBO Max</a></p>]]></content:encoded>
-<enclosure url="https://image.tmdb.org/t/p/w500/lD5kxwP2FjtHxYnEAGkVbCaUFkd.jpg" type="image/jpeg" />
-<media:content url="https://image.tmdb.org/t/p/w500/lD5kxwP2FjtHxYnEAGkVbCaUFkd.jpg" medium="image" />
+<content:encoded><![CDATA[<p><img src="https://image.tmdb.org/t/p/w1280/wqN3ZqCQfVYuLFowJ0vBFijcpQH.jpg" alt="Harry Potter" /></p><p>Harry Potter no tiene nada de especial, o al menos eso es lo que le dice su tía Petunia. Pero cuando llega una misteriosa carta de admisión en el Colegio Hogwarts de Magia y Hechicería se abre la puerta a un mundo oculto de magia, amistad y aventura. Sin embargo, tras los muros encantados de Hogwarts se esconden oscuros secretos. Harry debe encontrar el coraje para demostrar su valía frente al mago más oscuro de todos.</p><p><b>Serie</b> · Estreno original: 2026-12-25</p><p><a href="https://play.hbomax.com/show/9d3f89d6-da94-4780-88d1-d12a36887992">Ver en HBO Max</a></p>]]></content:encoded>
+<enclosure url="https://image.tmdb.org/t/p/w1280/wqN3ZqCQfVYuLFowJ0vBFijcpQH.jpg" type="image/jpeg" />
+<media:content url="https://image.tmdb.org/t/p/w1280/wqN3ZqCQfVYuLFowJ0vBFijcpQH.jpg" medium="image" />
 </item>
 <item>
 <title>Karters</title>
@@ -22,9 +22,9 @@
 <guid isPermaLink="false">hbo:27518816</guid>
 <pubDate>Thu, 24 Dec 2026 06:28:05 +0000</pubDate>
 <description></description>
-<content:encoded><![CDATA[<p><img src="https://image.tmdb.org/t/p/w500/1thuuAnc8PPGzAeSmNfp49ON5ZU.jpg" alt="Karters" /></p><p></p><p><b>Serie</b> · Estreno original: 2026-12-07</p><p><a href="https://play.hbomax.com/show/304e1ff5-d6f5-4b8d-9231-ecb067500f4a">Ver en HBO Max</a></p>]]></content:encoded>
-<enclosure url="https://image.tmdb.org/t/p/w500/1thuuAnc8PPGzAeSmNfp49ON5ZU.jpg" type="image/jpeg" />
-<media:content url="https://image.tmdb.org/t/p/w500/1thuuAnc8PPGzAeSmNfp49ON5ZU.jpg" medium="image" />
+<content:encoded><![CDATA[<p><img src="https://image.tmdb.org/t/p/w1280/rhu3mzOz2AEWiSkweNUi5q58xFv.jpg" alt="Karters" /></p><p></p><p><b>Serie</b> · Estreno original: 2026-12-07</p><p><a href="https://play.hbomax.com/show/304e1ff5-d6f5-4b8d-9231-ecb067500f4a">Ver en HBO Max</a></p>]]></content:encoded>
+<enclosure url="https://image.tmdb.org/t/p/w1280/rhu3mzOz2AEWiSkweNUi5q58xFv.jpg" type="image/jpeg" />
+<media:content url="https://image.tmdb.org/t/p/w1280/rhu3mzOz2AEWiSkweNUi5q58xFv.jpg" medium="image" />
 </item>
 </channel>
 </rss>
