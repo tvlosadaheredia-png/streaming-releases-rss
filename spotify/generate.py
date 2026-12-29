@@ -150,12 +150,12 @@ def build_feed(tracks):
 
     for track in tracks:
         item = ET.SubElement(channel, "item")
-        item_title = f"{track['position']}. {track['title']} — {track['artist']}"
+        item_title = f"{track['position']:02d}. {track['title']} — {track['artist']}"
         ET.SubElement(item, "title").text = item_title
         ET.SubElement(item, "link").text = track["url"]
         ET.SubElement(item, "guid", {"isPermaLink": "false"}).text = track["track_id"]
         description = (
-            f"<b>Puesto:</b> {track['position']}<br/>"
+            f"<b>Puesto:</b> {track['position']:02d}<br/>"
             f"<b>Artista:</b> {html.escape(track['artist'])}<br/>"
             f"<b>Movimiento:</b> {html.escape(track['movement'])}<br/>"
             f"<b>Reproducciones:</b> {html.escape(track['streams'])}<br/>"
