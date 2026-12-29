@@ -73,44 +73,6 @@ def motn_horizontal_image(show):
     return ""
 
 
-def latest_season_episode_still(tmdb_id, seasons):
-    """Return the still for episode 1 of the most recently aired season, if available."""
-    today = datetime.now(timezone.utc).date()
-    aired_seasons = []
-    for season in seasons or []:
-        season_number = season.get("season_number")
-        air_date = season.get("air_date")
-        if season_number is None or season_number <= 0 or not air_date:
-            continue
-        try:
-            season_date = datetime.strptime(air_date, "%Y-%m-%d").date()
-        except ValueError:
-            continue
-        if season_date <= today:
-            aired_seasons.append((season_date, season_number))
-
-    if not aired_seasons:
-        return ""
-
-    _, season_number = max(aired_seasons)
-    try:
-        images = get_json(
-            f"{TMDB_BASE}/tv/{tmdb_id}/season/{season_number}/episode/1/images",
-            params={"include_image_language": "en,null"},
-            headers=TMDB_HEADERS,
-        )
-    except requests.RequestException as exc:
-        logging.warning("No se pudo obtener la imagen del episodio 1 (temporada %s): %s", season_number, exc)
-        return ""
-
-    stills = images.get("stills") or images.get("backdrops") or []
-    if not stills:
-        return ""
-    stills.sort(key=lambda image: (image.get("vote_average") or 0, image.get("width") or 0), reverse=True)
-    path = stills[0].get("file_path")
-    return f"{TMDB_IMAGE_BASE}/w1280{path}" if path else ""
-
-
 def tmdb_details(show):
     tmdb_id = show.get("tmdbId")
     if not tmdb_id or "/" not in tmdb_id:
