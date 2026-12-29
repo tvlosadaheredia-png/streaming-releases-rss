@@ -18,11 +18,14 @@ HEADERS = {"User-Agent": "Spotify-Playlist-RSS/1.0"}
 
 def get_token():
     client_id = os.environ["SPOTIFY_CLIENT_ID"].strip()
-    client_secret = os.environ["SPOTIFY_CLIENT_SECRET"].strip()
+    refresh_token = os.environ["SPOTIFY_REFRESH_TOKEN"].strip()
     response = requests.post(
         TOKEN_URL,
-        data={"grant_type": "client_credentials"},
-        auth=(client_id, client_secret),
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": client_id,
+        },
         timeout=30,
     )
     response.raise_for_status()
