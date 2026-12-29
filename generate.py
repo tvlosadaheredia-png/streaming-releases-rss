@@ -6,6 +6,8 @@ from email.utils import format_datetime
 from pathlib import Path
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
@@ -27,13 +29,30 @@ SERVICES = {
 # intentionally excluded to keep the feeds useful in launcher recommendations.
 ITEM_TYPES = ("show", "season")
 OUTPUT = Path("feeds")
-SESSION = requests.Session()
+def build_session(retries):
+    retry = Retry(
+        total=retries,
+        connect=retries,
+        read=retries,
+        status=retries,
+        backoff_factor=1.5,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset(["GET"]),
+        respect_retry_after_header=True,
+    )
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12))
+    return session
+
+
+SESSION = build_session(5)
 SESSION.headers.update({"X-API-Key": MOTN_KEY})
+TMDB_SESSION = build_session(3)
 TMDB_HEADERS = {"Authorization": f"Bearer {TMDB_TOKEN}", "accept": "application/json"}
 
 
 def get_json(url, *, params=None, headers=None):
-    response = requests.get(url, params=params, headers=headers, timeout=30)
+    response = TMDB_SESSION.get(url, params=params, headers=headers, timeout=(10, 60))
     response.raise_for_status()
     return response.json()
 
@@ -62,7 +81,7 @@ def get_changes(service_id, item_type):
             seen_cursors.add(cursor)
             page_params["cursor"] = cursor
 
-        response = SESSION.get(f"{MOTN_BASE}/changes", params=page_params, timeout=30)
+        response = SESSION.get(f"{MOTN_BASE}/changes", params=page_params, timeout=(10, 90))
         if not response.ok:
             raise requests.HTTPError(
                 f"Movie of the Night API {response.status_code}: {response.text}",
