@@ -1,28 +1,23 @@
-# Spotify Top 50 - Colombia RSS
+# Spotify Colombia — Top 50 diario RSS
 
-RSS con las canciones de la playlist oficial **Top 50 - Colombia** de Spotify:
+Feed RSS con las primeras 50 canciones del **ranking diario de Spotify Colombia** publicado por Kworb.
 
-https://open.spotify.com/playlist/37i9dQZEVXbOa2lmxNORXQ
+- Fuente: https://kworb.net/spotify/country/co_daily.html
+- Tipo de ranking: diario, por reproducciones en Colombia (no es la playlist editorial "Top 50 - Colombia").
+- Feed: https://tvlosadahered ia-png.github.io/streaming-releases-rss/spotify/playlist.xml
+
+## Actualización
+
+GitHub Actions ejecuta el generador diariamente a las 11:15 UTC (06:15 en Colombia) y también permite ejecución manual.
+
+El generador lee el ranking público de Kworb, toma las primeras 50 posiciones y crea un RSS con título, artista, puesto, movimiento, reproducciones, enlace de Spotify y portada cuando Spotify la facilita mediante oEmbed.
 
 ## Configuración
 
-En el repositorio, abre **Settings → Secrets and variables → Actions** y asegúrate de tener estos secretos:
-- `SPOTIFY_CLIENT_ID`
-- `SPOTIFY_CLIENT_SECRET`
-
-No necesitas autorizar tu cuenta personal de Spotify. La generación utiliza OAuth Client Credentials.
-
-## Feed
-
-https://tvlosadaheredia-png.github.io/streaming-releases-rss/spotify/playlist.xml
-
-El workflow se ejecuta diariamente a las 11:15 UTC (06:15 en Colombia) y también puede ejecutarse manualmente.
-
-Cada canción incluye título, artista, álbum, portada, fecha de incorporación (cuando Spotify la proporciona) y enlace a Spotify. Los episodios de podcast y los elementos locales no se incluyen como canciones.
+Ya no se necesitan los secretos `SPOTIFY_CLIENT_ID` ni `SPOTIFY_CLIENT_SECRET`. El feed se genera sin autenticación de Spotify.
 
 ## Notas
 
-- La playlist Top 50 - Colombia se actualiza diariamente en Spotify.
-- El feed contiene metadatos y enlaces; no descarga ni reproduce audio.
-- Las portadas se muestran sin modificar y enlazan al contenido correspondiente de Spotify.
-- Spotify puede cambiar los permisos, cuotas o condiciones de su API.
+- Los datos del ranking proceden de Kworb; no es un feed oficial de Spotify.
+- El feed incluye metadatos y enlaces, no audio.
+- Si la página cambia su estructura o no ofrece suficientes canciones, el workflow falla de forma segura y no publica un feed incompleto.
