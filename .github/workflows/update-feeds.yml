@@ -1,0 +1,38 @@
+name: Update streaming RSS feeds
+
+on:
+  schedule:
+    - cron: "0 11 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Generate RSS feeds
+        env:
+          TMDB_READ_ACCESS_TOKEN: ${{ secrets.TMDB_READ_ACCESS_TOKEN }}
+          MOTN_API_KEY: ${{ secrets.MOTN_API_KEY }}
+        run: python generate.py
+      - name: Commit and push feeds
+        run: |
+          if [[ -n "$(git status --porcelain feeds)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add feeds/*.xml
+            git commit -m "Update streaming RSS feeds"
+            git push
+          else
+            echo "No feed changes."
+          fi
