@@ -1,7 +1,7 @@
 import os
 import html
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
 
@@ -16,7 +16,6 @@ TMDB_BASE = "https://api.themoviedb.org/3"
 TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p"
 COUNTRY = "co"
 LANGUAGE = "es"
-WINDOW_DAYS = 31
 SERVICES = {
     "netflix": "Netflix",
     "prime": "Prime Video",
@@ -24,6 +23,9 @@ SERVICES = {
     "disney": "Disney+",
     "apple": "Apple TV+",
 }
+# Include catalogue additions for titles and seasons. Individual episodes are
+# intentionally excluded to keep the feeds useful in launcher recommendations.
+ITEM_TYPES = ("show", "season")
 OUTPUT = Path("feeds")
 SESSION = requests.Session()
 SESSION.headers.update({"X-API-Key": MOTN_KEY})
@@ -36,30 +38,45 @@ def get_json(url, *, params=None, headers=None):
     return response.json()
 
 
-def get_changes(service_id):
+def get_changes(service_id, item_type):
     params = {
         "country": COUNTRY,
         "catalogs": service_id,
         "change_type": "new",
-        "item_type": "show",
+        "item_type": item_type,
         "output_language": LANGUAGE,
         "order_direction": "desc",
     }
     changes, shows = [], {}
     cursor = None
-    for _ in range(8):
+    seen_cursors = set()
+
+    # Follow the API cursor until it reports that no more pages are available.
+    # MOTN limits the historical window for "new" changes to the last 31 days.
+    while True:
         page_params = dict(params)
         if cursor:
+            if cursor in seen_cursors:
+                logging.warning("Cursor repetido de MOTN para %s (%s); se detiene la paginación", service_id, item_type)
+                break
+            seen_cursors.add(cursor)
             page_params["cursor"] = cursor
+
         response = SESSION.get(f"{MOTN_BASE}/changes", params=page_params, timeout=30)
         if not response.ok:
-            raise requests.HTTPError(f"Movie of the Night API {response.status_code}: {response.text}", response=response)
+            raise requests.HTTPError(
+                f"Movie of the Night API {response.status_code}: {response.text}",
+                response=response,
+            )
         payload = response.json()
         changes.extend(payload.get("changes", []))
         shows.update(payload.get("shows", {}))
-        if not payload.get("hasMore") or not payload.get("nextCursor"):
+
+        next_cursor = payload.get("nextCursor")
+        if not payload.get("hasMore") or not next_cursor:
             break
-        cursor = payload["nextCursor"]
+        cursor = next_cursor
+
     return changes, shows
 
 
@@ -73,72 +90,106 @@ def motn_horizontal_image(show):
     return ""
 
 
-def tmdb_details(show):
+def tmdb_details(show, season_number=None):
     tmdb_id = show.get("tmdbId")
     if not tmdb_id or "/" not in tmdb_id:
         return None
     media_type, numeric_id = tmdb_id.split("/", 1)
     if media_type not in ("movie", "tv"):
         return None
-    data = get_json(
+
+    show_data = get_json(
         f"{TMDB_BASE}/{media_type}/{numeric_id}",
         params={"language": "es-CO"},
         headers=TMDB_HEADERS,
     )
-    date_text = data.get("release_date") if media_type == "movie" else data.get("first_air_date")
-    if not date_text:
-        return None
-    try:
-        release_date = datetime.strptime(date_text, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    except ValueError:
-        return None
 
-    title = data.get("title") or data.get("name") or show.get("title") or "Sin título"
-    overview = data.get("overview") or show.get("overview") or ""
-    poster_path = data.get("poster_path")
-    backdrop_path = data.get("backdrop_path")
-    poster = f"{TMDB_IMAGE_BASE}/w500{poster_path}" if poster_path else ""
+    if season_number is not None:
+        if media_type != "tv":
+            logging.warning("Se ignoró una temporada asociada a un elemento que no es serie: %s", tmdb_id)
+            return None
+        data = get_json(
+            f"{TMDB_BASE}/tv/{numeric_id}/season/{season_number}",
+            params={"language": "es-CO"},
+            headers=TMDB_HEADERS,
+        )
+        series_title = show_data.get("name") or show.get("title") or "Serie sin título"
+        season_label = "Especiales" if int(season_number) == 0 else f"Temporada {season_number}"
+        title = f"{series_title} — {season_label}"
+        overview = data.get("overview") or show_data.get("overview") or show.get("overview") or ""
+        date_text = data.get("air_date") or ""
+        url = f"https://www.themoviedb.org/tv/{numeric_id}/season/{season_number}"
+        kind = "Nueva temporada"
+    else:
+        data = show_data
+        title = data.get("title") or data.get("name") or show.get("title") or "Sin título"
+        overview = data.get("overview") or show.get("overview") or ""
+        date_text = data.get("release_date") if media_type == "movie" else data.get("first_air_date")
+        url = f"https://www.themoviedb.org/{media_type}/{numeric_id}"
+        kind = "Película" if media_type == "movie" else "Serie"
+
+    backdrop_path = show_data.get("backdrop_path")
     backdrop = f"{TMDB_IMAGE_BASE}/w1280{backdrop_path}" if backdrop_path else ""
-
     motn_image = motn_horizontal_image(show)
-    # Dream Launcher uses 16:9 cards: never fall back to a vertical TMDB poster.
-    # Use a horizontal TMDB backdrop, then a horizontal Movie of the Night image.
+    # Dream Launcher uses 16:9 cards: never fall back to a vertical poster.
     image = backdrop or motn_image
 
     return {
         "title": title,
-        "date": release_date,
-        "date_text": date_text,
+        "date_text": date_text or "",
         "overview": overview,
         "image": image,
-        "url": f"https://www.themoviedb.org/{media_type}/{numeric_id}",
-        "kind": "Película" if media_type == "movie" else "Serie",
+        "url": url,
+        "kind": kind,
     }
 
 
-def make_rss(service_id, service_name, since, until):
-    changes, shows = get_changes(service_id)
+def make_rss(service_id, service_name):
+    all_changes = []
+    shows = {}
+    for item_type in ITEM_TYPES:
+        changes, item_shows = get_changes(service_id, item_type)
+        all_changes.extend(changes)
+        shows.update(item_shows)
+
     items, seen = [], set()
-    for change in changes:
-        if change.get("changeType") != "new" or change.get("itemType") != "show":
+    for change in all_changes:
+        item_type = change.get("itemType")
+        if change.get("changeType") != "new" or item_type not in ITEM_TYPES:
             continue
         if (change.get("service") or {}).get("id") not in (None, service_id):
             continue
+
         show_id = change.get("showId")
         show = shows.get(show_id)
-        if not show or show_id in seen:
+        if not show or not show_id:
             continue
-        seen.add(show_id)
+
+        season_number = change.get("season") if item_type == "season" else None
+        if item_type == "season" and season_number is None:
+            logging.warning("Cambio de temporada sin número para %s; se omite", show_id)
+            continue
+
+        unique_key = (service_id, item_type, str(show_id), str(season_number or ""))
+        if unique_key in seen:
+            continue
+        seen.add(unique_key)
+
         try:
-            details = tmdb_details(show)
+            details = tmdb_details(show, season_number=season_number)
         except requests.RequestException as exc:
             logging.warning("TMDB no respondió para %s: %s", show.get("title"), exc)
             continue
-        if not details or not (since.date() <= details["date"].date() <= until.date()):
+        if not details:
+            logging.warning("No se pudieron obtener detalles TMDB para %s", show.get("title"))
             continue
 
         timestamp = change.get("timestamp")
-        pub_date = datetime.fromtimestamp(timestamp, timezone.utc) if timestamp else details["date"]
+        try:
+            pub_date = datetime.fromtimestamp(float(timestamp), timezone.utc) if timestamp else datetime.now(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            pub_date = datetime.now(timezone.utc)
+
         description = html.escape(details["overview"])
         image = details["image"]
         image_html = (
@@ -146,9 +197,13 @@ def make_rss(service_id, service_name, since, until):
             if image else ""
         )
         stream_url = change.get("link") or details["url"]
+        date_info = (
+            f'<p>Fecha de estreno original: {html.escape(details["date_text"])}</p>'
+            if details["date_text"] else ""
+        )
         content = (
             f'{image_html}<p>{description}</p>'
-            f'<p><b>{details["kind"]}</b> · Estreno original: {details["date_text"]}</p>'
+            f'<p><b>{details["kind"]}</b></p>{date_info}'
             f'<p><a href="{html.escape(stream_url, quote=True)}">Ver en {html.escape(service_name)}</a></p>'
         )
         enclosure = (
@@ -159,10 +214,11 @@ def make_rss(service_id, service_name, since, until):
             f'<media:content url="{html.escape(image, quote=True)}" medium="image" />'
             if image else ""
         )
+        guid_suffix = f"{item_type}:{show_id}:{season_number}" if season_number is not None else f"{item_type}:{show_id}"
         item = f"""<item>
 <title>{html.escape(details['title'])}</title>
 <link>{html.escape(stream_url)}</link>
-<guid isPermaLink="false">{html.escape(service_id + ':' + str(show_id))}</guid>
+<guid isPermaLink="false">{html.escape(service_id + ':' + guid_suffix)}</guid>
 <pubDate>{format_datetime(pub_date)}</pubDate>
 <description>{description}</description>
 <content:encoded><![CDATA[{content}]]></content:encoded>
@@ -177,24 +233,22 @@ def make_rss(service_id, service_name, since, until):
     xml = f'''<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/">
 <channel>
-<title>{html.escape(service_name)} · Estrenos originales en Colombia</title>
+<title>{html.escape(service_name)} · Novedades del catálogo en Colombia</title>
 <link>https://www.themoviedb.org/</link>
-<description>Películas y series con estreno original reciente y disponibles en {html.escape(service_name)} Colombia.</description>
+<description>Películas, series y nuevas temporadas incorporadas al catálogo de {html.escape(service_name)} Colombia.</description>
 <language>es-co</language>
 <lastBuildDate>{format_datetime(datetime.now(timezone.utc))}</lastBuildDate>
 {channel_items}
 </channel>
 </rss>'''
     (OUTPUT / f"{service_id}.xml").write_text(xml, encoding="utf-8")
-    logging.info("%s: %d títulos publicados", service_name, len(items))
+    logging.info("%s: %d novedades publicadas", service_name, len(items))
 
 
 def main():
-    now = datetime.now(timezone.utc)
-    since = now - timedelta(days=WINDOW_DAYS)
     for service_id, service_name in SERVICES.items():
         try:
-            make_rss(service_id, service_name, since, now)
+            make_rss(service_id, service_name)
         except requests.RequestException as exc:
             logging.error("Error consultando %s: %s", service_name, exc)
             raise
