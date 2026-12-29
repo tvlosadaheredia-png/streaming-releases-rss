@@ -101,13 +101,9 @@ def tmdb_details(show):
     backdrop = f"{TMDB_IMAGE_BASE}/w1280{backdrop_path}" if backdrop_path else ""
 
     motn_image = motn_horizontal_image(show)
-    if media_type == "tv":
-        # Series: TMDB horizontal backdrop first; episode still is the next TMDB fallback.
-        episode_still = latest_season_episode_still(numeric_id, data.get("seasons"))
-        image = backdrop or episode_still or motn_image or poster
-    else:
-        # Movies: TMDB horizontal backdrop, then Movie of the Night horizontal image, then poster.
-        image = backdrop or motn_image or poster
+    # Dream Launcher uses 16:9 cards: never fall back to a vertical TMDB poster.
+    # Use a horizontal TMDB backdrop, then a horizontal Movie of the Night image.
+    image = backdrop or motn_image
 
     return {
         "title": title,
