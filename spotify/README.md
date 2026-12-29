@@ -4,7 +4,7 @@ Feed RSS con las primeras 50 canciones del **ranking diario de Spotify Colombia*
 
 - Fuente: https://kworb.net/spotify/country/co_daily.html
 - Tipo de ranking: diario, por reproducciones en Colombia (no es la playlist editorial "Top 50 - Colombia").
-- Feed: https://tvlosadaheria-png.github.io/streaming-releases-rss/spotify/playlist.xml
+- Feed: https://tvlosadaheredia-png.github.io/streaming-releases-rss/spotify/playlist.xml
 
 ## Actualización
 
