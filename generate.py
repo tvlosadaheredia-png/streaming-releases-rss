@@ -140,11 +140,11 @@ def tmdb_details(show):
 
     motn_image = motn_horizontal_image(show)
     if media_type == "tv":
-        # Series: latest aired season, episode 1 still, then horizontal backdrops.
-        image = latest_season_episode_still(numeric_id, data.get("seasons"))
-        image = image or backdrop or motn_image or poster
+        # Series: TMDB horizontal backdrop first; episode still is the next TMDB fallback.
+        episode_still = latest_season_episode_still(numeric_id, data.get("seasons"))
+        image = backdrop or episode_still or motn_image or poster
     else:
-        # Movies: TMDB backdrop, then Movie of the Night horizontal image, then poster.
+        # Movies: TMDB horizontal backdrop, then Movie of the Night horizontal image, then poster.
         image = backdrop or motn_image or poster
 
     return {
