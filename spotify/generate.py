@@ -1,140 +1,184 @@
 #!/usr/bin/env python3
-"""Generate an RSS 2.0 feed for Spotify Top 50 - Colombia."""
-import os
-import time
+"""Generate an RSS feed from Kworb's Spotify Colombia daily chart."""
 import html
-import requests
+import re
+import time
 import xml.etree.ElementTree as ET
-from email.utils import format_datetime
 from datetime import datetime, timezone
+from email.utils import format_datetime
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import quote
 
-PLAYLIST_ID = "37i9dQZEVXbOa2lmxNORXQ"
-PLAYLIST_URL = f"https://open.spotify.com/playlist/{PLAYLIST_ID}"
-API_BASE = "https://api.spotify.com/v1"
-TOKEN_URL = "https://accounts.spotify.com/api/token"
+import requests
+
+CHART_URL = "https://kworb.net/spotify/country/co_daily.html"
 OUT = Path("spotify/playlist.xml")
-HEADERS = {"User-Agent": "Spotify-Playlist-RSS/1.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; StreamingReleasesRSS/1.0)"}
 
-def get_token():
-    client_id = os.environ["SPOTIFY_CLIENT_ID"].strip()
-    client_secret = os.environ["SPOTIFY_CLIENT_SECRET"].strip()
-    response = requests.post(
-        TOKEN_URL,
-        data={"grant_type": "client_credentials"},
-        auth=(client_id, client_secret),
-        timeout=30,
-    )
+
+class ChartParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.in_row = False
+        self.in_cell = False
+        self.cell_index = -1
+        self.row = []
+        self.cell_text = ""
+        self.cell_links = []
+        self.rows = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "tr":
+            self.in_row = True
+            self.row = []
+        elif self.in_row and tag in ("td", "th"):
+            self.in_cell = True
+            self.cell_index += 1
+            self.cell_text = ""
+            self.cell_links = []
+        elif self.in_row and self.in_cell and tag == "a":
+            self.cell_links.append({"href": attrs.get("href", ""), "text": ""})
+
+    def handle_data(self, data):
+        if self.in_row and self.in_cell:
+            self.cell_text += data
+            if self.cell_links:
+                self.cell_links[-1]["text"] += data
+
+    def handle_endtag(self, tag):
+        if tag in ("td", "th") and self.in_row and self.in_cell:
+            self.row.append((self.cell_text.strip(), self.cell_links))
+            self.in_cell = False
+        elif tag == "tr" and self.in_row:
+            if self.row:
+                self.rows.append(self.row)
+            self.in_row = False
+
+
+def fetch_chart():
+    response = requests.get(CHART_URL, headers=HEADERS, timeout=45)
     response.raise_for_status()
-    return response.json()["access_token"]
+    parser = ChartParser()
+    parser.feed(response.text)
 
-def api_get(url, token, params=None):
-    for attempt in range(5):
-        response = requests.get(
-            url,
-            headers={**HEADERS, "Authorization": f"Bearer {token}"},
-            params=params,
-            timeout=30,
-        )
-        if response.status_code == 429:
-            time.sleep(int(response.headers.get("Retry-After", "5")))
-            continue
-        response.raise_for_status()
-        return response.json()
-    raise RuntimeError("Spotify API rate limit persisted after retries")
-
-def fetch_playlist(token):
-    playlist = api_get(f"{API_BASE}/playlists/{PLAYLIST_ID}", token,
-                       {"market": "CO", "fields": "name,description,external_urls,images,owner,items.total"})
     tracks = []
-    url = f"{API_BASE}/playlists/{PLAYLIST_ID}/items"
-    params = {"limit": 100, "offset": 0, "market": "CO",
-              "fields": "items(added_at,item(name,type,uri,external_urls,artists(name),album(name,images,release_date,external_urls))),next,total"}
-    while url:
-        page = api_get(url, token, params)
-        params = None
-        for entry in page.get("items", []):
-            item = entry.get("item") or {}
-            if item.get("type") != "track" or not item.get("uri"):
-                continue
-            item["_added_at"] = entry.get("added_at")
-            tracks.append(item)
-        url = page.get("next")
-    return playlist, tracks
+    for row in parser.rows:
+        if len(row) < 3:
+            continue
+        position_text = row[0][0]
+        if not position_text.isdigit():
+            continue
+        position = int(position_text)
+        if position > 50:
+            continue
 
-def parse_date(value):
-    if not value:
-        return None
+        links = row[2][1]
+        artist_link = next((x for x in links if "/artist/" in x["href"]), None)
+        track_link = next((x for x in links if "/track/" in x["href"]), None)
+        if not track_link:
+            continue
+
+        track_id_match = re.search(r"/track/([A-Za-z0-9]+)", track_link["href"])
+        if not track_id_match:
+            continue
+        track_id = track_id_match.group(1)
+        artist = artist_link["text"].strip() if artist_link else ""
+        title = track_link["text"].strip()
+        if not title:
+            continue
+
+        tracks.append({
+            "position": position,
+            "movement": row[1][0],
+            "artist": artist,
+            "title": title,
+            "track_id": track_id,
+            "url": f"https://open.spotify.com/track/{track_id}",
+            "chart_url": "https://kworb.net" + track_link["href"],
+            "streams": row[6][0] if len(row) > 6 else "",
+        })
+
+    tracks.sort(key=lambda item: item["position"])
+    if len(tracks) < 40:
+        raise RuntimeError(f"Chart parsing returned only {len(tracks)} tracks; refusing to publish an incomplete feed.")
+    return tracks[:50]
+
+
+def get_cover(track_url):
     try:
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
-        return None
+        response = requests.get(
+            "https://open.spotify.com/oembed",
+            params={"url": track_url},
+            headers=HEADERS,
+            timeout=15,
+        )
+        if response.ok:
+            return response.json().get("thumbnail_url", "")
+    except (requests.RequestException, ValueError):
+        pass
+    return ""
 
-def build_feed(playlist, tracks):
-    root = ET.Element("rss", {"version": "2.0",
+
+def build_feed(tracks):
+    root = ET.Element("rss", {
+        "version": "2.0",
         "xmlns:atom": "http://www.w3.org/2005/Atom",
         "xmlns:content": "http://purl.org/rss/1.0/modules/content/",
-        "xmlns:media": "http://search.yahoo.com/mrss/"})
+        "xmlns:media": "http://search.yahoo.com/mrss/",
+    })
     channel = ET.SubElement(root, "channel")
-    ET.SubElement(channel, "title").text = f"{playlist.get('name', 'Top 50 - Colombia')} — Spotify"
-    ET.SubElement(channel, "link").text = PLAYLIST_URL
+    title = "Spotify Colombia — Top 50 diario (Kworb)"
+    ET.SubElement(channel, "title").text = title
+    ET.SubElement(channel, "link").text = CHART_URL
     ET.SubElement(channel, "description").text = (
-        f"Todas las canciones del Top 50 - Colombia de Spotify. "
-        f"Contenido y portadas pertenecen a sus respectivos titulares. "
-        f"Escucha la playlist en Spotify: {PLAYLIST_URL}"
+        "Las 50 canciones mejor clasificadas en el ranking diario de Spotify Colombia, "
+        "según los datos publicados por Kworb. Abre cada canción en Spotify."
     )
     ET.SubElement(channel, "language").text = "es-CO"
     ET.SubElement(channel, "lastBuildDate").text = format_datetime(datetime.now(timezone.utc))
-    ET.SubElement(channel, "image").append(ET.Element("url"))
-    channel.find("image/url").text = "https://www.spotify.com/favicon.ico"
-    ET.SubElement(channel.find("image"), "title").text = "Spotify"
-    ET.SubElement(channel.find("image"), "link").text = PLAYLIST_URL
-    ET.SubElement(channel, "{http://www.w3.org/2005/Atom}link",
-                  {"href": PLAYLIST_URL, "rel": "self", "type": "application/rss+xml"})
+    ET.SubElement(channel, "{http://www.w3.org/2005/Atom}link", {
+        "href": "https://tvlosadaheredia-png.github.io/streaming-releases-rss/spotify/playlist.xml",
+        "rel": "self", "type": "application/rss+xml",
+    })
 
-    for index, track in enumerate(tracks):
-        artists = ", ".join(a.get("name", "") for a in track.get("artists", []))
-        album = track.get("album") or {}
-        album_name = album.get("name", "")
-        track_url = (track.get("external_urls") or {}).get("spotify", "")
-        album_url = (album.get("external_urls") or {}).get("spotify", track_url)
-        images = album.get("images") or []
-        image_url = images[0].get("url") if images else ""
-        added = parse_date(track.get("_added_at"))
-        title = track.get("name", "Canción sin título")
+    for track in tracks:
         item = ET.SubElement(channel, "item")
-        ET.SubElement(item, "title").text = f"{title} — {artists}" if artists else title
-        ET.SubElement(item, "link").text = track_url or PLAYLIST_URL
-        ET.SubElement(item, "guid", {"isPermaLink": "false"}).text = track.get("uri", f"{PLAYLIST_ID}:{index}")
-        if added:
-            ET.SubElement(item, "pubDate").text = format_datetime(added)
+        item_title = f"{track['position']}. {track['title']} — {track['artist']}"
+        ET.SubElement(item, "title").text = item_title
+        ET.SubElement(item, "link").text = track["url"]
+        ET.SubElement(item, "guid", {"isPermaLink": "false"}).text = track["track_id"]
         description = (
-            f'<a href="{html.escape(track_url or PLAYLIST_URL, quote=True)}">'
-            f'{html.escape(title)}</a>'
-            + (f" — {html.escape(artists)}" if artists else "")
-            + (f"<br/>Álbum: <a href=\"{html.escape(album_url, quote=True)}\">{html.escape(album_name)}</a>" if album_name else "")
-            + (f'<br/><a href="{PLAYLIST_URL}">Abrir playlist en Spotify</a>' )
-            + (f'<br/><img src="{html.escape(image_url, quote=True)}" alt="Portada del álbum"/>' if image_url else "")
-            + '<br/>Música y portada: Spotify y sus respectivos titulares.'
+            f"<b>Puesto:</b> {track['position']}<br/>"
+            f"<b>Artista:</b> {html.escape(track['artist'])}<br/>"
+            f"<b>Movimiento:</b> {html.escape(track['movement'])}<br/>"
+            f"<b>Reproducciones:</b> {html.escape(track['streams'])}<br/>"
+            f'<a href="{track["chart_url"]}">Ver historial y datos en Kworb</a>'
         )
         ET.SubElement(item, "description").text = description
-        ET.SubElement(item, "{http://purl.org/rss/1.0/modules/content/}encoded").text = description
-        if image_url:
-            ET.SubElement(item, "{http://search.yahoo.com/mrss/}content",
-                          {"url": image_url, "medium": "image"})
-            ET.SubElement(item, "enclosure",
-                          {"url": image_url, "type": "image/jpeg", "length": "0"})
+        ET.SubElement(item, "source", {"url": CHART_URL}).text = "Kworb — Spotify Daily Chart Colombia"
+        cover = get_cover(track["url"])
+        if cover:
+            ET.SubElement(item, "{http://search.yahoo.com/mrss/}content", {
+                "url": cover, "medium": "image",
+            })
+            ET.SubElement(item, "enclosure", {
+                "url": cover, "type": "image/jpeg", "length": "0",
+            })
+        time.sleep(0.15)
 
     return ET.ElementTree(root)
 
+
 def main():
-    token = get_token()
-    playlist, tracks = fetch_playlist(token)
+    tracks = fetch_chart()
+    tree = build_feed(tracks)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    tree = build_feed(playlist, tracks)
     ET.indent(tree, space="  ")
     tree.write(OUT, encoding="utf-8", xml_declaration=True)
-    print(f"RSS generado: {OUT} — {len(tracks)} canciones")
+    print(f"RSS generado: {OUT} — {len(tracks)} canciones del Top 50 diario de Colombia")
+
 
 if __name__ == "__main__":
     main()
