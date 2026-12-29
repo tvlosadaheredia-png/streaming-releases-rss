@@ -171,9 +171,24 @@ def make_rss(service_id, service_name):
         all_changes.extend(changes)
         shows.update(item_shows)
 
+    # MOTN can report the catalogue addition of a series and its first
+    # season as two separate changes. When a season change exists for a
+    # series in this service's batch, keep the season entry and suppress the
+    # generic series entry so feeds do not show both "Title" and
+    # "Title — Temporada 1" for the same catalogue addition.
+    shows_with_season_changes = {
+        str(change.get("showId"))
+        for change in all_changes
+        if change.get("changeType") == "new"
+        and change.get("itemType") == "season"
+        and change.get("showId")
+    }
+
     items, seen = [], set()
     for change in all_changes:
         item_type = change.get("itemType")
+        if item_type == "show" and str(change.get("showId")) in shows_with_season_changes:
+            continue
         if change.get("changeType") != "new" or item_type not in ITEM_TYPES:
             continue
         if (change.get("service") or {}).get("id") not in (None, service_id):
