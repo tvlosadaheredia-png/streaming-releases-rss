@@ -31,3 +31,12 @@ Se consultan los cambios de tipo `new` de los últimos 31 días para Colombia. D
 
 ## Ejecución
 El workflow se ejecuta diariamente a las 11:00 UTC (06:00 Colombia) y también puede iniciarse manualmente desde Actions.
+
+
+## Imágenes para Dream Launcher (16:9)
+Los feeds priorizan imágenes horizontales para que las tarjetas se vean correctamente en Dream Launcher:
+
+- **Series:** fotograma (still) del episodio 1 de la temporada más reciente que ya haya comenzado a emitirse; si no existe, fondo horizontal de TMDB; después, fondo horizontal de Movie of the Night; por último, póster.
+- **Películas:** fondo horizontal de TMDB; después, imagen horizontal de Movie of the Night; por último, póster.
+
+Se utiliza la versión horizontal de mayor resolución disponible en las fuentes. Las imágenes se publican en `enclosure`, `media:content` y dentro de `content:encoded`.
