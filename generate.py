@@ -1,6 +1,7 @@
 import os
 import html
 import logging
+import time
 from datetime import datetime, timezone
 from email.utils import format_datetime
 from pathlib import Path
@@ -28,6 +29,8 @@ SERVICES = {
 # Include catalogue additions for titles and seasons. Individual episodes are
 # intentionally excluded to keep the feeds useful in launcher recommendations.
 ITEM_TYPES = ("show", "season")
+MAX_ITEMS_PER_SERVICE = 30
+MOTN_REQUEST_INTERVAL = 1.0
 OUTPUT = Path("feeds")
 def build_session(retries):
     retry = Retry(
@@ -35,17 +38,18 @@ def build_session(retries):
         connect=retries,
         read=retries,
         status=retries,
-        backoff_factor=1.5,
+        backoff_factor=3,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=frozenset(["GET"]),
         respect_retry_after_header=True,
+        backoff_max=120,
     )
     session = requests.Session()
     session.mount("https://", HTTPAdapter(max_retries=retry, pool_connections=12, pool_maxsize=12))
     return session
 
 
-SESSION = build_session(5)
+SESSION = build_session(8)
 SESSION.headers.update({"X-API-Key": MOTN_KEY})
 TMDB_SESSION = build_session(3)
 TMDB_HEADERS = {"Authorization": f"Bearer {TMDB_TOKEN}", "accept": "application/json"}
@@ -72,7 +76,7 @@ def get_changes(service_id, item_type):
 
     # Follow the API cursor until it reports that no more pages are available.
     # MOTN limits the historical window for "new" changes to the last 31 days.
-    while True:
+    while len(changes) < MAX_ITEMS_PER_SERVICE:
         page_params = dict(params)
         if cursor:
             if cursor in seen_cursors:
@@ -81,6 +85,8 @@ def get_changes(service_id, item_type):
             seen_cursors.add(cursor)
             page_params["cursor"] = cursor
 
+        # Pace requests across providers and pages to reduce 429 responses.
+        time.sleep(MOTN_REQUEST_INTERVAL)
         response = SESSION.get(f"{MOTN_BASE}/changes", params=page_params, timeout=(10, 90))
         if not response.ok:
             raise requests.HTTPError(
@@ -90,6 +96,10 @@ def get_changes(service_id, item_type):
         payload = response.json()
         changes.extend(payload.get("changes", []))
         shows.update(payload.get("shows", {}))
+
+        # We only need a small recent sample for each change type.
+        if len(changes) >= MAX_ITEMS_PER_SERVICE:
+            break
 
         next_cursor = payload.get("nextCursor")
         if not payload.get("hasMore") or not next_cursor:
@@ -184,8 +194,19 @@ def make_rss(service_id, service_name):
         and change.get("showId")
     }
 
+    # Process the newest changes first so the 30-item cap keeps the latest
+    # catalogue additions, including new seasons.
+    def change_time(change):
+        try:
+            return float(change.get("timestamp") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    all_changes.sort(key=change_time, reverse=True)
     items, seen = [], set()
     for change in all_changes:
+        if len(items) >= MAX_ITEMS_PER_SERVICE:
+            break
         item_type = change.get("itemType")
         if item_type == "show" and str(change.get("showId")) in shows_with_season_changes:
             continue
@@ -284,8 +305,10 @@ def main():
         try:
             make_rss(service_id, service_name)
         except requests.RequestException as exc:
-            logging.error("Error consultando %s: %s", service_name, exc)
-            raise
+            # Keep the previously published feed intact if this provider is
+            # temporarily rate-limited or unavailable.
+            logging.error("Error consultando %s: %s. Se conserva el RSS anterior.", service_name, exc)
+            continue
 
 
 if __name__ == "__main__":
