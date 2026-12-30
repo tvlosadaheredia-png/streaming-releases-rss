@@ -6,7 +6,7 @@ on:
       - 'spotify/**'
       - '.github/workflows/update-spotify-rss.yml'
   schedule:
-    - cron: "15 11 * * *"
+    - cron: "47 11 * * *"
   workflow_dispatch:
 
 permissions:
