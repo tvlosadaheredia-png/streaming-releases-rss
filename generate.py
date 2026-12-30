@@ -186,13 +186,22 @@ def make_rss(service_id, service_name):
     # series in this service's batch, keep the season entry and suppress the
     # generic series entry so feeds do not show both "Title" and
     # "Title — Temporada 1" for the same catalogue addition.
-    shows_with_season_changes = {
-        str(change.get("showId"))
-        for change in all_changes
-        if change.get("changeType") == "new"
-        and change.get("itemType") == "season"
-        and change.get("showId")
-    }
+    shows_with_season_changes = set()
+    shows_with_season_tmdb_ids = set()
+    for change in all_changes:
+        if (
+            change.get("changeType") == "new"
+            and change.get("itemType") == "season"
+            and change.get("showId")
+        ):
+            show_id = str(change["showId"])
+            shows_with_season_changes.add(show_id)
+            related_show = shows.get(change["showId"]) or shows.get(show_id) or {}
+            tmdb_id = related_show.get("tmdbId")
+            if tmdb_id:
+                # Match by TMDB identity as well as MOTN showId. This guards
+                # against ID type/format differences between MOTN change records.
+                shows_with_season_tmdb_ids.add(str(tmdb_id).strip().lower())
 
     # Process the newest changes first so the 30-item cap keeps the latest
     # catalogue additions, including new seasons.
@@ -208,8 +217,15 @@ def make_rss(service_id, service_name):
         if len(items) >= MAX_ITEMS_PER_SERVICE:
             break
         item_type = change.get("itemType")
-        if item_type == "show" and str(change.get("showId")) in shows_with_season_changes:
-            continue
+        if item_type == "show":
+            show_id_key = str(change.get("showId"))
+            related_show = shows.get(change.get("showId")) or shows.get(show_id_key) or {}
+            tmdb_id_key = str(related_show.get("tmdbId") or "").strip().lower()
+            if (
+                show_id_key in shows_with_season_changes
+                or (tmdb_id_key and tmdb_id_key in shows_with_season_tmdb_ids)
+            ):
+                continue
         if change.get("changeType") != "new" or item_type not in ITEM_TYPES:
             continue
         if (change.get("service") or {}).get("id") not in (None, service_id):
